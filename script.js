@@ -1,5 +1,6 @@
 const LOGICAL_WIDTH = 900;
 const LOGICAL_HEIGHT = 520;
+const LAVA_LEVEL = LOGICAL_HEIGHT - 56;
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -27,31 +28,59 @@ const gameState = {
   time: 0,
 };
 
-const embers = Array.from({ length: 42 }, () => createEmber(true));
+// Explorer character with basic position and movement properties
+const player = {
+  x: 96,
+  y: 330,
+  width: 28,
+  height: 48,
+  vx: 0,
+  vy: 0,
+  facing: 1,
+  onGround: true,
+  speed: 220,
+  jumpPower: 460,
+};
 
+const embers = Array.from({ length: 48 }, () => createEmber(true));
+
+// Safe walking platforms inside the volcanic room
 const platforms = [
-  { x: 40, y: 390, w: 150, h: 24 },
-  { x: 240, y: 335, w: 135, h: 22 },
-  { x: 430, y: 290, w: 145, h: 22 },
-  { x: 630, y: 345, w: 140, h: 22 },
-  { x: 785, y: 270, w: 95, h: 22 },
+  { x: 34, y: 378, w: 170, h: 32, kind: 'ledge' },
+  { x: 248, y: 332, w: 120, h: 24, kind: 'rock' },
+  { x: 406, y: 286, w: 148, h: 26, kind: 'bridge' },
+  { x: 594, y: 342, w: 112, h: 24, kind: 'rock' },
+  { x: 718, y: 268, w: 148, h: 30, kind: 'ledge' },
+  { x: 286, y: 214, w: 92, h: 20, kind: 'rock' },
 ];
 
 const crystals = [
-  { x: 307, y: 305 },
-  { x: 502, y: 260 },
-  { x: 700, y: 315 },
-  { x: 832, y: 240 },
+  { x: 308, y: 300 },
+  { x: 332, y: 184 },
+  { x: 480, y: 254 },
+  { x: 650, y: 310 },
+  { x: 792, y: 236 },
 ];
+
+const bubbles = Array.from({ length: 10 }, () => createLavaBubble());
 
 function createEmber(randomY = false) {
   return {
-    x: Math.random() * LOGICAL_WIDTH,
-    y: randomY ? Math.random() * LOGICAL_HEIGHT : LOGICAL_HEIGHT - 45,
-    r: 1.2 + Math.random() * 2.6,
-    vy: 0.45 + Math.random() * 1.15,
-    vx: (Math.random() - 0.5) * 0.6,
+    x: 40 + Math.random() * (LOGICAL_WIDTH - 80),
+    y: randomY ? 60 + Math.random() * (LAVA_LEVEL - 80) : LAVA_LEVEL - 4,
+    r: 1.2 + Math.random() * 2.5,
+    vy: 0.4 + Math.random() * 1.1,
+    vx: (Math.random() - 0.5) * 0.55,
     alpha: 0.35 + Math.random() * 0.6,
+  };
+}
+
+function createLavaBubble() {
+  return {
+    x: 60 + Math.random() * (LOGICAL_WIDTH - 120),
+    phase: Math.random() * Math.PI * 2,
+    speed: 1.4 + Math.random() * 1.8,
+    maxR: 4 + Math.random() * 6,
   };
 }
 
@@ -74,7 +103,6 @@ function resizeCanvas() {
   canvas.width = Math.round(displayWidth * dpr);
   canvas.height = Math.round(displayHeight * dpr);
 
-  // Reset transform so all draw calls use logical 900x520 coordinates
   ctx.setTransform(dpr * renderer.scaleX, 0, 0, dpr * renderer.scaleY, 0, 0);
 }
 
@@ -91,118 +119,236 @@ function initRenderer() {
   renderer.rafId = requestAnimationFrame(gameLoop);
 }
 
-function drawSky() {
-  const sky = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
-  sky.addColorStop(0, '#0d0608');
-  sky.addColorStop(0.42, '#240f10');
-  sky.addColorStop(0.76, '#521a12');
-  sky.addColorStop(1, '#8c2912');
-  ctx.fillStyle = sky;
+function drawRoomBackdrop() {
+  // Deep volcanic cavern interior
+  const bg = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+  bg.addColorStop(0, '#0f0809');
+  bg.addColorStop(0.5, '#1e0e0e');
+  bg.addColorStop(0.84, '#3d1510');
+  bg.addColorStop(1, '#752010');
+  ctx.fillStyle = bg;
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-  const glowPulse = 0.24 + Math.sin(gameState.time * 2) * 0.04;
-  const craterGlow = ctx.createRadialGradient(
+  // Subtle back-wall basalt pillars for depth
+  ctx.fillStyle = '#180c0c';
+  const pillars = [
+    { x: 145, w: 68 },
+    { x: 360, w: 54 },
+    { x: 548, w: 72 },
+    { x: 702, w: 58 },
+  ];
+  pillars.forEach((p) => {
+    ctx.fillRect(p.x, 0, p.w, LOGICAL_HEIGHT);
+  });
+
+  // Warm ambient glow bouncing up from the lava floor
+  const pulse = 0.28 + Math.sin(gameState.time * 2.2) * 0.04;
+  const ambient = ctx.createRadialGradient(
     LOGICAL_WIDTH * 0.5,
-    LOGICAL_HEIGHT * 0.27,
-    12,
+    LAVA_LEVEL + 20,
+    40,
     LOGICAL_WIDTH * 0.5,
-    LOGICAL_HEIGHT * 0.27,
-    260
+    LAVA_LEVEL - 40,
+    520
   );
-  craterGlow.addColorStop(0, `rgba(255, 130, 36, ${glowPulse + 0.18})`);
-  craterGlow.addColorStop(0.5, `rgba(220, 58, 16, ${glowPulse})`);
-  craterGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = craterGlow;
+  ambient.addColorStop(0, `rgba(255, 108, 28, ${pulse})`);
+  ambient.addColorStop(0.55, `rgba(180, 46, 14, ${pulse * 0.45})`);
+  ambient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = ambient;
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  // Back-wall glowing lava cracks
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.shadowColor = '#ff5a14';
+  ctx.shadowBlur = 12;
+  ctx.strokeStyle = 'rgba(255, 110, 34, 0.55)';
+  ctx.lineWidth = 2.5;
+
+  ctx.beginPath();
+  ctx.moveTo(182, 95);
+  ctx.lineTo(170, 150);
+  ctx.lineTo(192, 208);
+  ctx.lineTo(178, 275);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(582, 70);
+  ctx.lineTo(596, 132);
+  ctx.lineTo(572, 198);
+  ctx.lineTo(588, 260);
+  ctx.stroke();
+  ctx.restore();
 }
 
-function drawMountains() {
-  ctx.fillStyle = '#1b0d0d';
+function drawRockyWalls() {
+  // Left rocky wall
+  const leftGrad = ctx.createLinearGradient(0, 0, 68, 0);
+  leftGrad.addColorStop(0, '#0d0707');
+  leftGrad.addColorStop(0.75, '#261412');
+  leftGrad.addColorStop(1, '#3b1e18');
+  ctx.fillStyle = leftGrad;
   ctx.beginPath();
-  ctx.moveTo(0, LOGICAL_HEIGHT);
-  ctx.lineTo(0, 340);
-  ctx.lineTo(140, 260);
-  ctx.lineTo(280, 320);
-  ctx.lineTo(450, 220);
-  ctx.lineTo(620, 315);
-  ctx.lineTo(780, 245);
-  ctx.lineTo(LOGICAL_WIDTH, 325);
+  ctx.moveTo(0, 0);
+  ctx.lineTo(54, 0);
+  ctx.lineTo(42, 68);
+  ctx.lineTo(62, 138);
+  ctx.lineTo(38, 210);
+  ctx.lineTo(56, 286);
+  ctx.lineTo(36, 360);
+  ctx.lineTo(58, 430);
+  ctx.lineTo(44, LOGICAL_HEIGHT);
+  ctx.lineTo(0, LOGICAL_HEIGHT);
+  ctx.closePath();
+  ctx.fill();
+
+  // Right rocky wall
+  const rightGrad = ctx.createLinearGradient(LOGICAL_WIDTH, 0, LOGICAL_WIDTH - 68, 0);
+  rightGrad.addColorStop(0, '#0d0707');
+  rightGrad.addColorStop(0.75, '#261412');
+  rightGrad.addColorStop(1, '#3b1e18');
+  ctx.fillStyle = rightGrad;
+  ctx.beginPath();
+  ctx.moveTo(LOGICAL_WIDTH, 0);
+  ctx.lineTo(LOGICAL_WIDTH - 58, 0);
+  ctx.lineTo(LOGICAL_WIDTH - 40, 74);
+  ctx.lineTo(LOGICAL_WIDTH - 64, 152);
+  ctx.lineTo(LOGICAL_WIDTH - 36, 224);
+  ctx.lineTo(LOGICAL_WIDTH - 58, 304);
+  ctx.lineTo(LOGICAL_WIDTH - 42, 378);
+  ctx.lineTo(LOGICAL_WIDTH - 62, 442);
+  ctx.lineTo(LOGICAL_WIDTH - 46, LOGICAL_HEIGHT);
   ctx.lineTo(LOGICAL_WIDTH, LOGICAL_HEIGHT);
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = '#140a0a';
+  // Ceiling with stalactites
+  const ceilGrad = ctx.createLinearGradient(0, 0, 0, 72);
+  ceilGrad.addColorStop(0, '#090505');
+  ceilGrad.addColorStop(1, '#2a1512');
+  ctx.fillStyle = ceilGrad;
   ctx.beginPath();
-  ctx.moveTo(110, LOGICAL_HEIGHT);
-  ctx.lineTo(380, 145);
-  ctx.lineTo(520, 145);
-  ctx.lineTo(790, LOGICAL_HEIGHT);
+  ctx.moveTo(0, 0);
+  ctx.lineTo(LOGICAL_WIDTH, 0);
+  ctx.lineTo(LOGICAL_WIDTH, 38);
+  ctx.lineTo(820, 48);
+  ctx.lineTo(776, 30);
+  ctx.lineTo(732, 62);
+  ctx.lineTo(682, 32);
+  ctx.lineTo(615, 50);
+  ctx.lineTo(564, 28);
+  ctx.lineTo(506, 68);
+  ctx.lineTo(458, 34);
+  ctx.lineTo(392, 54);
+  ctx.lineTo(334, 26);
+  ctx.lineTo(278, 60);
+  ctx.lineTo(222, 30);
+  ctx.lineTo(164, 52);
+  ctx.lineTo(110, 28);
+  ctx.lineTo(56, 48);
+  ctx.lineTo(0, 36);
   ctx.closePath();
   ctx.fill();
 
+  // Warm rim highlight on inner rock edges from the lava glow
   ctx.save();
-  ctx.lineCap = 'round';
-  ctx.shadowColor = '#ff5a14';
-  ctx.shadowBlur = 16;
-
-  ctx.strokeStyle = '#ff6a1a';
-  ctx.lineWidth = 7;
+  ctx.strokeStyle = 'rgba(255, 118, 42, 0.35)';
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(430, 152);
-  ctx.bezierCurveTo(410, 220, 445, 290, 385, 385);
+  ctx.moveTo(42, 68);
+  ctx.lineTo(62, 138);
+  ctx.lineTo(38, 210);
+  ctx.lineTo(56, 286);
+  ctx.lineTo(36, 360);
   ctx.stroke();
 
-  ctx.strokeStyle = '#ffb347';
-  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(430, 152);
-  ctx.bezierCurveTo(410, 220, 445, 290, 385, 385);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#ff5214';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(475, 152);
-  ctx.bezierCurveTo(500, 215, 480, 295, 535, 390);
+  ctx.moveTo(LOGICAL_WIDTH - 40, 74);
+  ctx.lineTo(LOGICAL_WIDTH - 64, 152);
+  ctx.lineTo(LOGICAL_WIDTH - 36, 224);
+  ctx.lineTo(LOGICAL_WIDTH - 58, 304);
+  ctx.lineTo(LOGICAL_WIDTH - 42, 378);
   ctx.stroke();
   ctx.restore();
+}
+
+function drawExitPortal() {
+  const x = 804;
+  const y = 268;
 
   ctx.save();
-  ctx.shadowColor = '#ff6a1a';
-  ctx.shadowBlur = 24;
-  ctx.fillStyle = '#ff7b24';
+  // Stone arch frame
+  ctx.fillStyle = '#2b1916';
+  ctx.strokeStyle = '#ff9238';
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.ellipse(450, 145, 70, 13, 0, 0, Math.PI * 2);
+  ctx.roundRect(x - 24, y - 62, 48, 62, [24, 24, 4, 4]);
   ctx.fill();
+  ctx.stroke();
 
-  ctx.fillStyle = '#ffd166';
+  // Glowing interior
+  const glow = ctx.createRadialGradient(x, y - 28, 4, x, y - 28, 30);
+  glow.addColorStop(0, 'rgba(255, 224, 130, 0.9)');
+  glow.addColorStop(0.55, 'rgba(255, 122, 32, 0.65)');
+  glow.addColorStop(1, 'rgba(120, 24, 8, 0.15)');
+  ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.ellipse(450, 145, 42, 6, 0, 0, Math.PI * 2);
+  ctx.roundRect(x - 17, y - 55, 34, 55, [18, 18, 2, 2]);
   ctx.fill();
   ctx.restore();
 }
 
 function drawPlatforms() {
   platforms.forEach((p) => {
-    ctx.fillStyle = 'rgba(255, 92, 24, 0.25)';
-    ctx.fillRect(p.x + 2, p.y + p.h - 2, p.w - 4, 6);
+    // Underside molten light bounce
+    ctx.fillStyle = 'rgba(255, 96, 28, 0.28)';
+    ctx.fillRect(p.x + 3, p.y + p.h - 2, p.w - 6, 5);
 
+    // Jagged basalt rock underside for floating platforms
+    if (p.kind === 'rock') {
+      ctx.fillStyle = '#1b0f0e';
+      ctx.beginPath();
+      ctx.moveTo(p.x + 6, p.y + p.h - 2);
+      ctx.lineTo(p.x + p.w * 0.28, p.y + p.h + 14);
+      ctx.lineTo(p.x + p.w * 0.56, p.y + p.h + 8);
+      ctx.lineTo(p.x + p.w * 0.78, p.y + p.h + 16);
+      ctx.lineTo(p.x + p.w - 8, p.y + p.h - 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Main safe stone platform body
     const rockGrad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
-    rockGrad.addColorStop(0, '#3a231e');
-    rockGrad.addColorStop(1, '#1a0e0d');
+    rockGrad.addColorStop(0, '#5a3c32');
+    rockGrad.addColorStop(0.35, '#3b241f');
+    rockGrad.addColorStop(1, '#1d1110');
     ctx.fillStyle = rockGrad;
     ctx.beginPath();
     ctx.roundRect(p.x, p.y, p.w, p.h, 6);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(255, 178, 120, 0.28)';
-    ctx.fillRect(p.x + 6, p.y + 2, p.w - 12, 3);
+    // Stone border
+    ctx.strokeStyle = 'rgba(255, 168, 112, 0.22)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Bright safe walking surface stripe
+    ctx.fillStyle = p.kind === 'bridge' ? '#c98e62' : '#9c7258';
+    ctx.beginPath();
+    ctx.roundRect(p.x + 3, p.y + 1, p.w - 6, 5, 3);
+    ctx.fill();
+
+    // Subtle stone block seams
+    ctx.fillStyle = 'rgba(18, 8, 8, 0.45)';
+    for (let sx = p.x + 28; sx < p.x + p.w - 16; sx += 30) {
+      ctx.fillRect(sx, p.y + 6, 2, p.h - 8);
+    }
   });
 }
 
 function drawCrystals() {
   crystals.forEach((c, idx) => {
-    const bob = Math.sin(gameState.time * 3 + idx * 1.4) * 5;
+    const bob = Math.sin(gameState.time * 3 + idx * 1.4) * 4.5;
     const cy = c.y + bob;
 
     ctx.save();
@@ -232,41 +378,55 @@ function drawCrystals() {
 }
 
 function drawLava() {
-  const lavaTop = LOGICAL_HEIGHT - 58;
+  // Glowing haze rising above lava
+  const haze = ctx.createLinearGradient(0, LAVA_LEVEL - 70, 0, LAVA_LEVEL + 10);
+  haze.addColorStop(0, 'rgba(255, 84, 18, 0)');
+  haze.addColorStop(1, 'rgba(255, 102, 24, 0.48)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, LAVA_LEVEL - 70, LOGICAL_WIDTH, 80);
 
-  const lavaGlow = ctx.createLinearGradient(0, lavaTop - 65, 0, LOGICAL_HEIGHT);
-  lavaGlow.addColorStop(0, 'rgba(255, 80, 16, 0)');
-  lavaGlow.addColorStop(1, 'rgba(255, 92, 20, 0.45)');
-  ctx.fillStyle = lavaGlow;
-  ctx.fillRect(0, lavaTop - 65, LOGICAL_WIDTH, 123);
-
-  const lavaGrad = ctx.createLinearGradient(0, lavaTop, 0, LOGICAL_HEIGHT);
-  lavaGrad.addColorStop(0, '#ffcb47');
-  lavaGrad.addColorStop(0.28, '#ff6a1a');
-  lavaGrad.addColorStop(0.75, '#c82b12');
-  lavaGrad.addColorStop(1, '#7a1208');
+  // Flowing lava wave surface
+  const lavaGrad = ctx.createLinearGradient(0, LAVA_LEVEL, 0, LOGICAL_HEIGHT);
+  lavaGrad.addColorStop(0, '#ffd15c');
+  lavaGrad.addColorStop(0.24, '#ff731d');
+  lavaGrad.addColorStop(0.7, '#c42810');
+  lavaGrad.addColorStop(1, '#6f0f06');
 
   ctx.fillStyle = lavaGrad;
   ctx.beginPath();
   ctx.moveTo(0, LOGICAL_HEIGHT);
-  for (let x = 0; x <= LOGICAL_WIDTH; x += 20) {
+  for (let x = 0; x <= LOGICAL_WIDTH; x += 18) {
     const wave =
-      Math.sin(x * 0.018 + gameState.time * 2.4) * 5 +
-      Math.cos(x * 0.032 - gameState.time * 1.8) * 3;
-    ctx.lineTo(x, lavaTop + wave);
+      Math.sin(x * 0.02 + gameState.time * 2.5) * 4.5 +
+      Math.cos(x * 0.036 - gameState.time * 1.9) * 2.8;
+    ctx.lineTo(x, LAVA_LEVEL + wave);
   }
   ctx.lineTo(LOGICAL_WIDTH, LOGICAL_HEIGHT);
   ctx.closePath();
   ctx.fill();
+
+  // Animated lava bubbles
+  bubbles.forEach((b) => {
+    const t = (Math.sin(gameState.time * b.speed + b.phase) + 1) * 0.5;
+    const r = 1.5 + t * b.maxR;
+    const alpha = 0.25 + (1 - t) * 0.65;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#ffe28a';
+    ctx.beginPath();
+    ctx.arc(b.x, LAVA_LEVEL + 6 - t * 6, r, Math.PI, 0);
+    ctx.fill();
+    ctx.restore();
+  });
 }
 
 function updateAndDrawEmbers(dt) {
   const step = dt * 60;
   embers.forEach((e, i) => {
     e.y -= e.vy * step;
-    e.x += (e.vx + Math.sin(gameState.time * 2 + i) * 0.25) * step;
+    e.x += (e.vx + Math.sin(gameState.time * 2 + i) * 0.22) * step;
 
-    if (e.y < -10 || e.x < -10 || e.x > LOGICAL_WIDTH + 10) {
+    if (e.y < 36 || e.x < 40 || e.x > LOGICAL_WIDTH - 40) {
       embers[i] = createEmber(false);
     }
 
@@ -282,37 +442,119 @@ function updateAndDrawEmbers(dt) {
   });
 }
 
-function drawExplorerMarker() {
-  const x = 115;
-  const y = 368 + Math.sin(gameState.time * 3) * 1.5;
+function drawExplorer() {
+  const { x, y, width, height, facing } = player;
+  const centerX = x + width / 2;
+  const footY = y + height;
+  const bob = Math.sin(gameState.time * 3.2) * 1.4;
 
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  // Ground shadow on the platform
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
   ctx.beginPath();
-  ctx.ellipse(x, 390, 14, 4, 0, 0, Math.PI * 2);
+  ctx.ellipse(centerX, footY + 1, 16, 4.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#2d2424';
+  ctx.save();
+  ctx.translate(centerX, footY + bob);
+  ctx.scale(facing, 1);
+
+  // Backpack
+  ctx.fillStyle = '#6e472b';
+  ctx.strokeStyle = '#3b2414';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.roundRect(x - 10, y - 10, 20, 30, 6);
+  ctx.roundRect(-16, -33, 10, 20, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  // Legs / trousers
+  ctx.fillStyle = '#3c4147';
+  ctx.beginPath();
+  ctx.roundRect(-8, -14, 7, 11, 2);
+  ctx.roundRect(1, -14, 7, 11, 2);
   ctx.fill();
 
-  ctx.fillStyle = '#ff9f43';
-  ctx.fillRect(x - 2, y - 4, 9, 5);
+  // Adventure boots
+  ctx.fillStyle = '#4a2e19';
+  ctx.beginPath();
+  ctx.roundRect(-9, -6, 9, 6, 2);
+  ctx.roundRect(1, -6, 10, 6, 2);
+  ctx.fill();
+
+  // Adventure jacket / tunic
+  ctx.fillStyle = '#c89d54';
+  ctx.strokeStyle = '#6e4e1f';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(-10, -34, 20, 22, 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Leather belt & brass buckle
+  ctx.fillStyle = '#4a2e19';
+  ctx.fillRect(-10, -19, 20, 4);
+  ctx.fillStyle = '#ffd166';
+  ctx.fillRect(0, -19.5, 5, 5);
+
+  // Scarf / bandana accent for visibility
+  ctx.fillStyle = '#d94826';
+  ctx.beginPath();
+  ctx.roundRect(-9, -35, 18, 5, 2);
+  ctx.fill();
+
+  // Head
+  ctx.fillStyle = '#f2c6a0';
+  ctx.beginPath();
+  ctx.arc(0, -41, 8.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eye
+  ctx.fillStyle = '#241715';
+  ctx.beginPath();
+  ctx.arc(4, -41.5, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Explorer hat (brim + crown)
+  ctx.fillStyle = '#6b4226';
+  ctx.beginPath();
+  ctx.ellipse(0, -46.5, 13, 3.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.roundRect(-7.5, -54, 15, 8.5, [5, 5, 1, 1]);
+  ctx.fill();
+
+  // Hatband
+  ctx.fillStyle = '#3b2414';
+  ctx.fillRect(-7.5, -48.5, 15, 2.5);
+
+  // Small glowing headlamp on front of hat
+  ctx.save();
+  ctx.shadowColor = '#ffe28a';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = '#fff3b0';
+  ctx.beginPath();
+  ctx.arc(6.5, -48, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
 }
 
 function update(dt) {
-  gameState.time += dt * (gameState.isRunning ? 1.5 : 1);
+  gameState.time += dt * (gameState.isRunning ? 1.45 : 1);
 }
 
 function render(dt) {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-  drawSky();
-  drawMountains();
+  drawRoomBackdrop();
+  drawExitPortal();
   drawPlatforms();
   drawCrystals();
-  drawExplorerMarker();
+  drawExplorer();
   drawLava();
+  drawRockyWalls();
   updateAndDrawEmbers(dt);
 }
 
