@@ -28,10 +28,27 @@ const gameState = {
   time: 0,
 };
 
+// Safe playable area inside the rocky walls, ceiling, and above the lava
+const BOUNDS = {
+  minX: 60,
+  maxX: LOGICAL_WIDTH - 60,
+  minY: 64,
+  maxY: LAVA_LEVEL - 4,
+};
+
+// Track currently pressed movement keys
+const keys = {
+  left: false,
+  right: false,
+  up: false,
+  down: false,
+};
+
 // Explorer character with basic position and movement properties
+const playerStart = { x: 96, y: 330 };
 const player = {
-  x: 96,
-  y: 330,
+  x: playerStart.x,
+  y: playerStart.y,
   width: 28,
   height: 48,
   vx: 0,
@@ -541,8 +558,42 @@ function drawExplorer() {
   ctx.restore();
 }
 
+function updatePlayer(dt) {
+  let moveX = 0;
+  let moveY = 0;
+
+  if (keys.left) moveX -= 1;
+  if (keys.right) moveX += 1;
+  if (keys.up) moveY -= 1;
+  if (keys.down) moveY += 1;
+
+  // Normalize diagonal movement speed
+  if (moveX !== 0 && moveY !== 0) {
+    const invLen = 1 / Math.SQRT2;
+    moveX *= invLen;
+    moveY *= invLen;
+  }
+
+  player.vx = moveX * player.speed;
+  player.vy = moveY * player.speed;
+
+  if (moveX !== 0) {
+    player.facing = moveX > 0 ? 1 : -1;
+  }
+
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+
+  // Keep explorer inside the volcanic room boundaries
+  player.x = Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX - player.width, player.x));
+  player.y = Math.max(BOUNDS.minY, Math.min(BOUNDS.maxY - player.height, player.y));
+}
+
 function update(dt) {
   gameState.time += dt * (gameState.isRunning ? 1.45 : 1);
+  if (gameState.isRunning) {
+    updatePlayer(dt);
+  }
 }
 
 function render(dt) {
@@ -577,8 +628,44 @@ function startGame() {
 
 function resetGame() {
   gameState.isRunning = false;
+  player.x = playerStart.x;
+  player.y = playerStart.y;
+  player.vx = 0;
+  player.vy = 0;
+  player.facing = 1;
+  keys.left = false;
+  keys.right = false;
+  keys.up = false;
+  keys.down = false;
   screenOverlay.classList.remove('hidden');
   statusValue.textContent = 'Ready';
+}
+
+function setKeyState(key, isPressed) {
+  switch (key) {
+    case 'ArrowLeft':
+    case 'a':
+    case 'A':
+      keys.left = isPressed;
+      return true;
+    case 'ArrowRight':
+    case 'd':
+    case 'D':
+      keys.right = isPressed;
+      return true;
+    case 'ArrowUp':
+    case 'w':
+    case 'W':
+      keys.up = isPressed;
+      return true;
+    case 'ArrowDown':
+    case 's':
+    case 'S':
+      keys.down = isPressed;
+      return true;
+    default:
+      return false;
+  }
 }
 
 startBtn.addEventListener('click', startGame);
@@ -586,9 +673,23 @@ overlayStartBtn.addEventListener('click', startGame);
 resetBtn.addEventListener('click', resetGame);
 
 window.addEventListener('keydown', (e) => {
+  if (setKeyState(e.key, true) && gameState.isRunning) {
+    e.preventDefault();
+  }
   if (e.key === 'r' || e.key === 'R') {
     resetGame();
   }
+});
+
+window.addEventListener('keyup', (e) => {
+  setKeyState(e.key, false);
+});
+
+window.addEventListener('blur', () => {
+  keys.left = false;
+  keys.right = false;
+  keys.up = false;
+  keys.down = false;
 });
 
 initRenderer();
