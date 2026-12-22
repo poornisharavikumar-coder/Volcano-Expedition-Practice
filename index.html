@@ -7,10 +7,58 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="game-container">
-    <h1 class="game-title">Volcano Expedition</h1>
-    <canvas id="gameCanvas" width="800" height="500"></canvas>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <main class="game-shell">
+    <header class="game-header">
+      <div class="brand">
+        <span class="brand-badge">EXPEDITION</span>
+        <h1 class="game-title">Volcano Expedition</h1>
+      </div>
+      <div class="header-actions">
+        <button id="startBtn" class="btn btn-primary" type="button">Start Expedition</button>
+        <button id="resetBtn" class="btn btn-secondary" type="button">Reset</button>
+      </div>
+    </header>
+
+    <section class="hud-bar" aria-label="Game status">
+      <div class="hud-item">
+        <span class="hud-label">Health</span>
+        <div class="health-track" aria-label="Health bar">
+          <div id="healthFill" class="health-fill" style="width: 100%;"></div>
+        </div>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">Crystals</span>
+        <span id="scoreValue" class="hud-value">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">Zone</span>
+        <span id="zoneValue" class="hud-value">Caldera Base</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">Status</span>
+        <span id="statusValue" class="hud-status">Ready</span>
+      </div>
+    </section>
+
+    <section class="viewport-frame">
+      <canvas id="gameCanvas" width="900" height="520"></canvas>
+      <div id="screenOverlay" class="screen-overlay">
+        <p class="overlay-kicker">Magma Ridge • Sector 01</p>
+        <h2 class="overlay-title">Cross the Molten Valley</h2>
+        <p class="overlay-desc">Leap across basalt ledges, avoid rising lava plumes, and collect fire crystals.</p>
+        <button id="overlayStartBtn" class="btn btn-primary btn-large" type="button">Begin Climb</button>
+      </div>
+    </section>
+
+    <footer class="controls-bar">
+      <span><kbd>A</kbd> / <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd> Move</span>
+      <span><kbd>W</kbd> / <kbd>Space</kbd> Jump</span>
+      <span><kbd>R</kbd> Reset</span>
+    </footer>
   </main>
+
   <script src="script.js"></script>
 </body>
 </html>
