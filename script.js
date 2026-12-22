@@ -1,5 +1,9 @@
+const LOGICAL_WIDTH = 900;
+const LOGICAL_HEIGHT = 520;
+
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
+const viewportFrame = canvas.parentElement;
 
 const screenOverlay = document.getElementById('screenOverlay');
 const statusValue = document.getElementById('statusValue');
@@ -7,9 +11,21 @@ const startBtn = document.getElementById('startBtn');
 const overlayStartBtn = document.getElementById('overlayStartBtn');
 const resetBtn = document.getElementById('resetBtn');
 
-const { width, height } = canvas;
-let isRunning = false;
-let time = 0;
+// Rendering system state
+const renderer = {
+  dpr: 1,
+  displayWidth: LOGICAL_WIDTH,
+  displayHeight: LOGICAL_HEIGHT,
+  scaleX: 1,
+  scaleY: 1,
+  rafId: null,
+  lastTimestamp: 0,
+};
+
+const gameState = {
+  isRunning: false,
+  time: 0,
+};
 
 const embers = Array.from({ length: 42 }, () => createEmber(true));
 
@@ -30,8 +46,8 @@ const crystals = [
 
 function createEmber(randomY = false) {
   return {
-    x: Math.random() * width,
-    y: randomY ? Math.random() * height : height - 45,
+    x: Math.random() * LOGICAL_WIDTH,
+    y: randomY ? Math.random() * LOGICAL_HEIGHT : LOGICAL_HEIGHT - 45,
     r: 1.2 + Math.random() * 2.6,
     vy: 0.45 + Math.random() * 1.15,
     vx: (Math.random() - 0.5) * 0.6,
@@ -39,59 +55,91 @@ function createEmber(randomY = false) {
   };
 }
 
+/**
+ * Resize the canvas backing store to match its container and device pixel ratio,
+ * while preserving the logical coordinate space for consistent rendering.
+ */
+function resizeCanvas() {
+  const rect = viewportFrame.getBoundingClientRect();
+  const displayWidth = Math.max(1, Math.floor(rect.width));
+  const displayHeight = Math.max(1, Math.floor(rect.height));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  renderer.dpr = dpr;
+  renderer.displayWidth = displayWidth;
+  renderer.displayHeight = displayHeight;
+  renderer.scaleX = displayWidth / LOGICAL_WIDTH;
+  renderer.scaleY = displayHeight / LOGICAL_HEIGHT;
+
+  canvas.width = Math.round(displayWidth * dpr);
+  canvas.height = Math.round(displayHeight * dpr);
+
+  // Reset transform so all draw calls use logical 900x520 coordinates
+  ctx.setTransform(dpr * renderer.scaleX, 0, 0, dpr * renderer.scaleY, 0, 0);
+}
+
+function initRenderer() {
+  resizeCanvas();
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(resizeCanvas);
+    observer.observe(viewportFrame);
+  }
+  window.addEventListener('resize', resizeCanvas);
+
+  renderer.lastTimestamp = performance.now();
+  renderer.rafId = requestAnimationFrame(gameLoop);
+}
+
 function drawSky() {
-  const sky = ctx.createLinearGradient(0, 0, 0, height);
+  const sky = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
   sky.addColorStop(0, '#0d0608');
   sky.addColorStop(0.42, '#240f10');
   sky.addColorStop(0.76, '#521a12');
   sky.addColorStop(1, '#8c2912');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-  // Atmospheric volcano glow
-  const glowPulse = 0.24 + Math.sin(time * 2) * 0.04;
+  const glowPulse = 0.24 + Math.sin(gameState.time * 2) * 0.04;
   const craterGlow = ctx.createRadialGradient(
-    width * 0.5,
-    height * 0.27,
+    LOGICAL_WIDTH * 0.5,
+    LOGICAL_HEIGHT * 0.27,
     12,
-    width * 0.5,
-    height * 0.27,
+    LOGICAL_WIDTH * 0.5,
+    LOGICAL_HEIGHT * 0.27,
     260
   );
   craterGlow.addColorStop(0, `rgba(255, 130, 36, ${glowPulse + 0.18})`);
   craterGlow.addColorStop(0.5, `rgba(220, 58, 16, ${glowPulse})`);
   craterGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = craterGlow;
-  ctx.fillRect(0, 0, width, height);
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 }
 
 function drawMountains() {
-  // Distant ridge
   ctx.fillStyle = '#1b0d0d';
   ctx.beginPath();
-  ctx.moveTo(0, height);
+  ctx.moveTo(0, LOGICAL_HEIGHT);
   ctx.lineTo(0, 340);
   ctx.lineTo(140, 260);
   ctx.lineTo(280, 320);
   ctx.lineTo(450, 220);
   ctx.lineTo(620, 315);
   ctx.lineTo(780, 245);
-  ctx.lineTo(width, 325);
-  ctx.lineTo(width, height);
+  ctx.lineTo(LOGICAL_WIDTH, 325);
+  ctx.lineTo(LOGICAL_WIDTH, LOGICAL_HEIGHT);
   ctx.closePath();
   ctx.fill();
 
-  // Main volcano silhouette
   ctx.fillStyle = '#140a0a';
   ctx.beginPath();
-  ctx.moveTo(110, height);
+  ctx.moveTo(110, LOGICAL_HEIGHT);
   ctx.lineTo(380, 145);
   ctx.lineTo(520, 145);
-  ctx.lineTo(790, height);
+  ctx.lineTo(790, LOGICAL_HEIGHT);
   ctx.closePath();
   ctx.fill();
 
-  // Flowing lava veins down the volcano
   ctx.save();
   ctx.lineCap = 'round';
   ctx.shadowColor = '#ff5a14';
@@ -117,10 +165,8 @@ function drawMountains() {
   ctx.moveTo(475, 152);
   ctx.bezierCurveTo(500, 215, 480, 295, 535, 390);
   ctx.stroke();
-
   ctx.restore();
 
-  // Glowing crater rim
   ctx.save();
   ctx.shadowColor = '#ff6a1a';
   ctx.shadowBlur = 24;
@@ -138,11 +184,9 @@ function drawMountains() {
 
 function drawPlatforms() {
   platforms.forEach((p) => {
-    // Underside molten rim reflection
     ctx.fillStyle = 'rgba(255, 92, 24, 0.25)';
     ctx.fillRect(p.x + 2, p.y + p.h - 2, p.w - 4, 6);
 
-    // Basalt body
     const rockGrad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
     rockGrad.addColorStop(0, '#3a231e');
     rockGrad.addColorStop(1, '#1a0e0d');
@@ -151,7 +195,6 @@ function drawPlatforms() {
     ctx.roundRect(p.x, p.y, p.w, p.h, 6);
     ctx.fill();
 
-    // Top highlight
     ctx.fillStyle = 'rgba(255, 178, 120, 0.28)';
     ctx.fillRect(p.x + 6, p.y + 2, p.w - 12, 3);
   });
@@ -159,7 +202,7 @@ function drawPlatforms() {
 
 function drawCrystals() {
   crystals.forEach((c, idx) => {
-    const bob = Math.sin(time * 3 + idx * 1.4) * 5;
+    const bob = Math.sin(gameState.time * 3 + idx * 1.4) * 5;
     const cy = c.y + bob;
 
     ctx.save();
@@ -189,17 +232,15 @@ function drawCrystals() {
 }
 
 function drawLava() {
-  const lavaTop = height - 58;
+  const lavaTop = LOGICAL_HEIGHT - 58;
 
-  // Ambient glow above lava
-  const lavaGlow = ctx.createLinearGradient(0, lavaTop - 65, 0, height);
+  const lavaGlow = ctx.createLinearGradient(0, lavaTop - 65, 0, LOGICAL_HEIGHT);
   lavaGlow.addColorStop(0, 'rgba(255, 80, 16, 0)');
   lavaGlow.addColorStop(1, 'rgba(255, 92, 20, 0.45)');
   ctx.fillStyle = lavaGlow;
-  ctx.fillRect(0, lavaTop - 65, width, 123);
+  ctx.fillRect(0, lavaTop - 65, LOGICAL_WIDTH, 123);
 
-  // Flowing lava wave
-  const lavaGrad = ctx.createLinearGradient(0, lavaTop, 0, height);
+  const lavaGrad = ctx.createLinearGradient(0, lavaTop, 0, LOGICAL_HEIGHT);
   lavaGrad.addColorStop(0, '#ffcb47');
   lavaGrad.addColorStop(0.28, '#ff6a1a');
   lavaGrad.addColorStop(0.75, '#c82b12');
@@ -207,24 +248,25 @@ function drawLava() {
 
   ctx.fillStyle = lavaGrad;
   ctx.beginPath();
-  ctx.moveTo(0, height);
-  for (let x = 0; x <= width; x += 20) {
+  ctx.moveTo(0, LOGICAL_HEIGHT);
+  for (let x = 0; x <= LOGICAL_WIDTH; x += 20) {
     const wave =
-      Math.sin(x * 0.018 + time * 2.4) * 5 +
-      Math.cos(x * 0.032 - time * 1.8) * 3;
+      Math.sin(x * 0.018 + gameState.time * 2.4) * 5 +
+      Math.cos(x * 0.032 - gameState.time * 1.8) * 3;
     ctx.lineTo(x, lavaTop + wave);
   }
-  ctx.lineTo(width, height);
+  ctx.lineTo(LOGICAL_WIDTH, LOGICAL_HEIGHT);
   ctx.closePath();
   ctx.fill();
 }
 
-function drawEmbers() {
+function updateAndDrawEmbers(dt) {
+  const step = dt * 60;
   embers.forEach((e, i) => {
-    e.y -= e.vy;
-    e.x += e.vx + Math.sin(time * 2 + i) * 0.25;
+    e.y -= e.vy * step;
+    e.x += (e.vx + Math.sin(gameState.time * 2 + i) * 0.25) * step;
 
-    if (e.y < -10 || e.x < -10 || e.x > width + 10) {
+    if (e.y < -10 || e.x < -10 || e.x > LOGICAL_WIDTH + 10) {
       embers[i] = createEmber(false);
     }
 
@@ -242,15 +284,13 @@ function drawEmbers() {
 
 function drawExplorerMarker() {
   const x = 115;
-  const y = 368 + Math.sin(time * 3) * 1.5;
+  const y = 368 + Math.sin(gameState.time * 3) * 1.5;
 
-  // Ground shadow
   ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
   ctx.beginPath();
   ctx.ellipse(x, 390, 14, 4, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Simple explorer silhouette with glowing visor
   ctx.fillStyle = '#2d2424';
   ctx.beginPath();
   ctx.roundRect(x - 10, y - 10, 20, 30, 6);
@@ -260,14 +300,41 @@ function drawExplorerMarker() {
   ctx.fillRect(x - 2, y - 4, 9, 5);
 }
 
+function update(dt) {
+  gameState.time += dt * (gameState.isRunning ? 1.5 : 1);
+}
+
+function render(dt) {
+  ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  drawSky();
+  drawMountains();
+  drawPlatforms();
+  drawCrystals();
+  drawExplorerMarker();
+  drawLava();
+  updateAndDrawEmbers(dt);
+}
+
+function gameLoop(timestamp) {
+  const rawDt = (timestamp - renderer.lastTimestamp) / 1000;
+  renderer.lastTimestamp = timestamp;
+  const dt = Math.min(Math.max(rawDt, 0), 0.05);
+
+  update(dt);
+  render(dt);
+
+  renderer.rafId = requestAnimationFrame(gameLoop);
+}
+
 function startGame() {
-  isRunning = true;
+  gameState.isRunning = true;
   screenOverlay.classList.add('hidden');
   statusValue.textContent = 'Exploring';
 }
 
 function resetGame() {
-  isRunning = false;
+  gameState.isRunning = false;
   screenOverlay.classList.remove('hidden');
   statusValue.textContent = 'Ready';
 }
@@ -282,19 +349,4 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-function render() {
-  time += isRunning ? 0.028 : 0.018;
-  ctx.clearRect(0, 0, width, height);
-
-  drawSky();
-  drawMountains();
-  drawPlatforms();
-  drawCrystals();
-  drawExplorerMarker();
-  drawLava();
-  drawEmbers();
-
-  requestAnimationFrame(render);
-}
-
-render();
+initRenderer();
